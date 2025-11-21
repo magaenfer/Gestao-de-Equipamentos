@@ -871,18 +871,52 @@
     </div>
   </div>
 </div>
- <script>
-  const STORAGE_KEY = "gestaoEquipamentosUsuario";
 
+
+
+
+
+ <script>
+  // ----------------------------------------------------------
+  // 1. CONFIGURAÇÃO DA CONEXÃO (BACKEND)
+  // ----------------------------------------------------------
+  
+  // URL do seu Web App (Confira se é a versão 'exec' pública)
+  const GOOGLE_URL = "https://script.google.com/macros/s/AKfycbzBFiSPLP3O_CNgNLuj39J1Qmh8w7c7NHdLDKVrWLm1hF5ZWWuq72KmRBfI9hrEF93biw/exec"; 
+
+  // Função Ponte: Substitui o google.script.run
+  async function executarNoGoogle(acao, dados = {}) {
+    dados.action = acao;
+    document.body.style.cursor = 'wait'; 
+    
+    try {
+      const response = await fetch(GOOGLE_URL, {
+        method: "POST",
+        body: JSON.stringify(dados)
+      });
+      
+      const resultado = await response.json();
+      document.body.style.cursor = 'default';
+      return resultado;
+
+    } catch (erro) {
+      document.body.style.cursor = 'default';
+      console.error(erro);
+      alert("Erro de conexão com o Google: " + erro.message);
+      return { ok: false, msg: erro.message };
+    }
+  }
+
+  // ----------------------------------------------------------
+  // 2. VARIÁVEIS GLOBAIS E UTILITÁRIOS
+  // ----------------------------------------------------------
+  const STORAGE_KEY = "gestaoEquipamentosUsuario";
   let usuarioAtual = null;
   let LISTA_BASES = [];
   let LISTA_PREFIXOS = [];
   let RECEBER_LISTA_ATUAL = [];
   let KIT_MONTAGEM_ATUAL = [];
 
-  // ----------------------------------------------------
-  // UTILITÁRIOS VISUAIS
-  // ----------------------------------------------------
   function showMessage(containerId, message, type) {
     const el = document.getElementById(containerId);
     if (!el) return;
@@ -890,39 +924,42 @@
       el.innerHTML = "";
       return;
     }
-    const cls =
-      type === "error"
-        ? "alert alert-error"
-        : type === "success"
-        ? "alert alert-success"
-        : "alert";
+    const cls = type === "error" ? "alert alert-error" : type === "success" ? "alert alert-success" : "alert";
     el.innerHTML = '<div class="' + cls + '">' + message + "</div>";
   }
 
+  function formatarDataHora(dataString) {
+    if (!dataString) return "";
+    const data = new Date(dataString);
+    return data.toLocaleString('pt-BR', { 
+      day: '2-digit', month: '2-digit', year: 'numeric', 
+      hour: '2-digit', minute: '2-digit' 
+    });
+  }
+
+  function formatarDataBR(dataString) {
+    if (!dataString) return "";
+    const data = new Date(dataString);
+    return data.toLocaleDateString('pt-BR');
+  }
+
   function mudarSecao(sectionId, btn) {
-    document.querySelectorAll(".section").forEach((s) =>
-      s.classList.remove("active")
-    );
+    document.querySelectorAll(".section").forEach((s) => s.classList.remove("active"));
     const sec = document.getElementById(sectionId);
     if (sec) sec.classList.add("active");
 
-    document.querySelectorAll(".nav-btn").forEach((b) =>
-      b.classList.remove("active")
-    );
+    document.querySelectorAll(".nav-btn").forEach((b) => b.classList.remove("active"));
     if (btn) btn.classList.add("active");
   }
 
   // ----------------------------------------------------
-  // LOGIN / LOGOUT
+  // 3. LOGIN / LOGOUT
   // ----------------------------------------------------
   function carregarUsuarioPersistido() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return null;
-      return JSON.parse(raw);
-    } catch (e) {
-      return null;
-    }
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) { return null; }
   }
 
   function salvarUsuarioPersistido(usuario) {
@@ -940,17 +977,12 @@
 
     const info = document.getElementById("infoUsuario");
     if (info && usuarioAtual) {
-      info.textContent =
-        "Usuário logado: " +
-        usuarioAtual.nome +
-        " (" +
-        usuarioAtual.funcao +
-        ") – CF: " +
-        usuarioAtual.codigoFuncional;
+      info.textContent = "Usuário: " + usuarioAtual.nome + " (" + usuarioAtual.funcao + ") – CF: " + usuarioAtual.codigoFuncional;
     }
 
+    // Carrega dados iniciais
     carregarListasAuxiliares();
-    carregarDashboard(); // Chama os números assim que logar
+    carregarDashboard();
     carregarAutocompleteGeral();
   }
 
@@ -961,43 +993,20 @@
     showMessage("msgLogin", "", null);
   }
 
-  function fazerLogin() {
-    const cf = document.getElementById("loginCF").value.trim();
-    const senha = document.getElementById("loginSenha").value;
+  async function fazerLogin() {
+    var u = document.getElementById('loginCF').value; // Corrigido ID para bater com HTML
+    var s = document.getElementById('loginSenha').value; // Corrigido ID para bater com HTML
+    
+    if(!u || !s) { alert("Preencha login e senha"); return; }
 
-    showMessage("msgLogin", "", null);
+    const resp = await executarNoGoogle("login", { codigoFuncional: u, senha: s });
 
-    if (!cf || !senha) {
-      showMessage(
-        "msgLogin",
-        "Informe seu código funcional e senha.",
-        "error"
-      );
-      return;
+    if (resp.ok) {
+      salvarUsuarioPersistido(resp.usuario);
+      mostrarApp(resp.usuario);
+    } else {
+      showMessage("msgLogin", resp.msg, "error");
     }
-
-    google.script.run
-      .withSuccessHandler(function (resp) {
-        if (resp && resp.ok) {
-          const usuario = resp.usuario;
-          salvarUsuarioPersistido(usuario);
-          mostrarApp(usuario);
-        } else {
-          showMessage(
-            "msgLogin",
-            resp && resp.msg ? resp.msg : "Falha no login.",
-            "error"
-          );
-        }
-      })
-      .withFailureHandler(function (err) {
-        showMessage(
-          "msgLogin",
-          "Erro ao verificar login: " + err.message,
-          "error"
-        );
-      })
-      .verificarLogin(cf, senha);
   }
 
   function fazerLogout() {
@@ -1006,19 +1015,19 @@
   }
 
   // ----------------------------------------------------
-  // LISTAS AUXILIARES (BASES / PREFIXOS)
+  // 4. LISTAS AUXILIARES
   // ----------------------------------------------------
-  function carregarListasAuxiliares() {
-    google.script.run
-      .withSuccessHandler(function (resp) {
-        if (!resp || !resp.ok) return;
+  async function carregarListasAuxiliares() {
+    const resp = await executarNoGoogle("listarAuxiliares");
+    
+    if (resp && resp.ok) {
         LISTA_BASES = resp.bases || [];
         LISTA_PREFIXOS = resp.prefixos || [];
 
         const dlBases = document.getElementById("listaBases");
         if (dlBases) {
           dlBases.innerHTML = "";
-          LISTA_BASES.forEach(function (b) {
+          LISTA_BASES.forEach(b => {
             const opt = document.createElement("option");
             opt.value = b;
             dlBases.appendChild(opt);
@@ -1028,21 +1037,46 @@
         const dlPref = document.getElementById("listaPrefixos");
         if (dlPref) {
           dlPref.innerHTML = "";
-          LISTA_PREFIXOS.forEach(function (p) {
+          LISTA_PREFIXOS.forEach(p => {
             const opt = document.createElement("option");
             opt.value = p;
             dlPref.appendChild(opt);
           });
         }
-      })
-      .withFailureHandler(function (err) {
-        console.log("Erro ao carregar listas auxiliares:", err.message);
-      })
-      .listarBasesEPrefixos();
+    }
+  }
+
+  async function carregarAutocompleteGeral() {
+    const lista = await executarNoGoogle("autocomplete");
+    const dl = document.getElementById("listaTodosEquips");
+    if (!dl || !Array.isArray(lista)) return;
+    
+    dl.innerHTML = "";
+    lista.forEach(item => {
+      const opt = document.createElement("option");
+      // item vem como "ID | Tipo..."
+      opt.value = item.split(" | ")[0]; // Value = ID
+      opt.label = item; // Label = Texto completo
+      dl.appendChild(opt);
+    });
   }
 
   // ----------------------------------------------------
-  // MOVIMENTAÇÃO SIMPLES
+  // 5. DASHBOARD
+  // ----------------------------------------------------
+  async function carregarDashboard() {
+     const dados = await executarNoGoogle("dashboard");
+     if(dados && dados.ok) {
+        document.getElementById('dashAtivos').textContent = dados.totalAtivos;
+        document.getElementById('dashManut').textContent = dados.totalManutencao;
+        document.getElementById('dashNCs').textContent = dados.totalNCs;
+        document.getElementById('dashMovs').textContent = dados.movsHoje;
+        document.getElementById('dashboard-panel').style.display = 'block';
+     }
+  }
+
+  // ----------------------------------------------------
+  // 6. MOVIMENTAÇÃO SIMPLES
   // ----------------------------------------------------
   function limparMovimentacao() {
     document.getElementById("tipoMovimento").value = "";
@@ -1050,1039 +1084,430 @@
     document.getElementById("baseMov").value = "";
     document.getElementById("prefixoMov").value = "";
     document.getElementById("motivoMov").value = "";
+    document.getElementById("obsMov").value = "";
     document.getElementById("gerouNC").value = "nao";
     document.getElementById("idNC").value = "";
     document.getElementById("resumoEquip").innerHTML = "";
     showMessage("msgMov", "", null);
   }
 
-  function buscarEquipamentoMov() {
+  async function buscarEquipamentoMov() {
     const q = document.getElementById("queryEquip").value.trim();
-    document.getElementById("resumoEquip").innerHTML = "";
+    document.getElementById("resumoEquip").innerHTML = "Buscando...";
     showMessage("msgMov", "", null);
 
     if (!q) {
-      showMessage("msgMov", "Informe o número ou patrimônio do equipamento.", "error");
+      document.getElementById("resumoEquip").innerHTML = "";
+      showMessage("msgMov", "Informe o ID.", "error");
       return;
     }
 
-    google.script.run
-      .withSuccessHandler(function (resp) {
-        if (resp && resp.ok && resp.equipamento) {
-          const eq = resp.equipamento;
-          document.getElementById("queryEquip").value =
-            eq.ID_Equipamento || q;
-          const texto =
-            "ID: " +
-            (eq.ID_Equipamento || "-") +
-            " | Tipo: " +
-            (eq.Tipo_Equipamento || "-") +
-            " | Patrimônio: " +
-            (eq.Patrimonio || "-") +
-            " | Localização: " +
-            (eq.Localizacao_Atual || "-") +
-            " | Base: " +
-            (eq.Base_Atual || "-") +
-            " | Prefixo: " +
-            (eq.Prefixo_Atual || "-");
-          document.getElementById("resumoEquip").textContent = texto;
-        } else {
-          showMessage(
-            "msgMov",
-            resp && resp.msg ? resp.msg : "Equipamento não encontrado.",
-            "error"
-          );
-        }
-      })
-      .withFailureHandler(function (err) {
-        showMessage(
-          "msgMov",
-          "Erro ao buscar equipamento: " + err.message,
-          "error"
-        );
-      })
-      .buscarEquipamento(q);
+    const resp = await executarNoGoogle("buscarEquipamento", { query: q });
+
+    if (resp && resp.ok && resp.equipamento) {
+        const eq = resp.equipamento;
+        document.getElementById("queryEquip").value = eq.ID_Equipamento || q;
+        const texto = `ID: ${eq.ID_Equipamento} | Tipo: ${eq.Tipo_Equipamento} | Situação: ${eq.Situacao} | Local: ${eq.Localizacao_Atual}`;
+        document.getElementById("resumoEquip").textContent = texto;
+    } else {
+        document.getElementById("resumoEquip").innerHTML = "";
+        showMessage("msgMov", resp.msg || "Não encontrado.", "error");
+    }
   }
 
-  function enviarMovimentacao() {
-    if (!usuarioAtual) {
-      showMessage("msgMov", "Sessão expirada. Faça login novamente.", "error");
-      mostrarLogin();
-      return;
-    }
-
-    // Captura os campos
-    const tipoMovimento = document.getElementById("tipoMovimento").value;
-    const queryEquip = document.getElementById("queryEquip").value;
-    const base = document.getElementById("baseMov").value;
-    const prefixo = document.getElementById("prefixoMov").value;
-    const motivoDigitado = document.getElementById("motivoMov").value;
-    const obs = document.getElementById("obsMov").value.trim(); // <--- NOVO CAMPO
-    
-    const gerouNC = document.getElementById("gerouNC").value === "sim";
-    const idNC = document.getElementById("idNC").value;
-
-    showMessage("msgMov", "", null);
-
-    if (!tipoMovimento || !queryEquip) {
-      showMessage("msgMov", "Preencha pelo menos o tipo de movimento e o equipamento.", "error");
-      return;
-    }
-
-    if (!motivoDigitado || !motivoDigitado.trim()) {
-      showMessage("msgMov", "Motivo do movimento é obrigatório.", "error");
-      return;
-    }
-
-    // Valida prefixo
-    const prefUpper = (prefixo || "").trim().toUpperCase();
-    if (prefUpper && LISTA_PREFIXOS.length && !LISTA_PREFIXOS.includes(prefUpper)) {
-      showMessage("msgMov", "Prefixo informado não existe na base de equipamentos.", "error");
-      return;
-    }
-
-    // JUNTA MOTIVO + OBSERVAÇÃO AQUI
-    const motivoFinal = motivoDigitado + (obs ? " | Obs: " + obs : "");
+  async function enviarMovimentacao() {
+    if (!usuarioAtual) return mostrarLogin();
 
     const dados = {
-      tipoMovimento: tipoMovimento,
-      queryEquip: queryEquip,
-      base: base,
-      prefixo: prefixo,
-      motivo: motivoFinal, // Envia o motivo já combinado
-      gerouNC: gerouNC,
-      idNC: idNC,
+      tipoMovimento: document.getElementById("tipoMovimento").value,
+      queryEquip: document.getElementById("queryEquip").value,
+      base: document.getElementById("baseMov").value,
+      prefixo: document.getElementById("prefixoMov").value,
+      motivo: document.getElementById("motivoMov").value + (document.getElementById("obsMov").value ? " | Obs: " + document.getElementById("obsMov").value : ""),
+      gerouNC: document.getElementById("gerouNC").value === "sim",
+      idNC: document.getElementById("idNC").value,
       responsavelCF: usuarioAtual.codigoFuncional,
       responsavelNome: usuarioAtual.nome
     };
 
-    google.script.run
-      .withSuccessHandler(function (resp) {
-        if (resp && resp.ok) {
-          showMessage("msgMov", resp.msg || "Movimentação registrada com sucesso.", "success");
-          limparMovimentacao();
-          // Limpa também a observação
-          document.getElementById("obsMov").value = ""; 
-        } else {
-          showMessage("msgMov", resp && resp.msg ? resp.msg : "Não foi possível registrar a movimentação.", "error");
-        }
-      })
-      .withFailureHandler(function (err) {
-        showMessage("msgMov", "Erro ao registrar movimentação: " + err.message, "error");
-      })
-      .registrarMovimentacaoSimples(dados); // Chama o backend
+    if(!dados.tipoMovimento || !dados.queryEquip || !document.getElementById("motivoMov").value) {
+        return showMessage("msgMov", "Preencha Tipo, Equipamento e Motivo.", "error");
+    }
+
+    const resp = await executarNoGoogle("movimentar", dados);
+
+    if (resp && resp.ok) {
+      showMessage("msgMov", resp.msg, "success");
+      limparMovimentacao();
+    } else {
+      showMessage("msgMov", resp.msg || "Erro ao movimentar.", "error");
+    }
   }
 
   // ----------------------------------------------------
-  // RECEBER VIATURA (POR PREFIXO)
+  // 7. RECEBER VIATURA
   // ----------------------------------------------------
   function limparReceberViatura() {
     document.getElementById("prefixoReceber").value = "";
     document.getElementById("suporteReceber").value = "";
     document.getElementById("tabelaReceber").innerHTML = "";
-    document.getElementById("infoReceberBase").textContent = "";
-    showMessage("msgReceber", "", null);
+    document.getElementById("obsReceber").value = "";
     RECEBER_LISTA_ATUAL = [];
   }
 
-  function carregarViaturaReceber() {
+  async function carregarViaturaReceber() {
     const prefixo = document.getElementById("prefixoReceber").value.trim();
     const suporte = document.getElementById("suporteReceber").value.trim();
+    
+    if (!prefixo || !suporte) return showMessage("msgReceber", "Preencha prefixo e suporte.", "error");
 
-    showMessage("msgReceber", "", null);
-    document.getElementById("tabelaReceber").innerHTML = "";
-
-    if (!prefixo || !suporte) {
-      showMessage("msgReceber", "Informe o prefixo e o tipo de suporte.", "error");
-      return;
+    document.getElementById("tabelaReceber").innerHTML = "Carregando kit e comparando...";
+    
+    // 1. Busca o Kit Ideal
+    const kitResp = await executarNoGoogle("listarKit", { suporte: suporte });
+    if(!kitResp.ok) {
+        document.getElementById("tabelaReceber").innerHTML = "";
+        return showMessage("msgReceber", "Erro no Kit: " + kitResp.msg, "error");
     }
 
-    document.getElementById("tabelaReceber").innerHTML = "Carregando equipamentos e kit padrão...";
+    // 2. Busca o que tem na Viatura (Consulta filtrada)
+    const consultaResp = await executarNoGoogle("consultarEquipamentos", { filtros: { prefixo: prefixo } });
+    if(!consultaResp.ok) {
+        document.getElementById("tabelaReceber").innerHTML = "";
+        return showMessage("msgReceber", "Erro na Consulta: " + consultaResp.msg, "error");
+    }
 
-    // Primeiro, carregar o kit do suporte
-    google.script.run
-      .withSuccessHandler(function(kitResp) {
-        if (!kitResp || !kitResp.ok) {
-          showMessage("msgReceber", "Falha ao carregar kit do suporte: " + (kitResp?.msg || ""), "error");
-          return;
-        }
-
-        const kit = kitResp.itens || [];
-        
-        // Agora carregar equipamentos da viatura (usando mesma lógica da consulta)
-        google.script.run
-          .withSuccessHandler(function(consultaResp) {
-            if (!consultaResp || !consultaResp.ok) {
-              showMessage("msgReceber", "Falha ao carregar equipamentos da viatura.", "error");
-              return;
-            }
-
-            const equipamentosReais = consultaResp.resultados || [];
-            exibirComparacaoKitReal(kit, equipamentosReais, prefixo, suporte);
-          })
-          .withFailureHandler(function(err) {
-            showMessage("msgReceber", "Erro ao carregar equipamentos: " + err.message, "error");
-          })
-          .consultarEquipamentos({ prefixo: prefixo });
-
-      })
-      .withFailureHandler(function(err) {
-        showMessage("msgReceber", "Erro ao carregar kit: " + err.message, "error");
-      })
-      .listarKitPorSuporte(suporte);
+    // 3. Compara
+    exibirComparacaoKitReal(kitResp.itens || [], consultaResp.resultados || [], prefixo, suporte);
   }
 
-    function exibirComparacaoKitReal(kit, equipamentosReais, prefixo, suporte) {
+  function exibirComparacaoKitReal(kit, equipamentosReais, prefixo, suporte) {
+    // (Lógica de comparação IDÊNTICA à original, apenas renderização)
     const mapaReaisPorTipo = {};
     equipamentosReais.forEach(eq => {
       const tipo = (eq.Tipo_Equipamento || "").trim().toUpperCase();
-      if (!mapaReaisPorTipo[tipo]) {
-        mapaReaisPorTipo[tipo] = [];
-      }
+      if (!mapaReaisPorTipo[tipo]) mapaReaisPorTipo[tipo] = [];
       mapaReaisPorTipo[tipo].push(eq);
     });
 
-    let html = "<table style='width:100%'><thead><tr>";
-    html += "<th>Equipamento</th><th>Qtd Prevista</th><th>Situação</th><th>Identificação (Sistema)</th>";
-    html += "</tr></thead><tbody>";
-
+    let html = "<table style='width:100%'><thead><tr><th>Equipamento</th><th>Previsto</th><th>Situação</th><th>IDs Encontrados</th></tr></thead><tbody>";
     const divergencias = [];
 
     kit.forEach(item => {
       const tipo = (item.Tipo_Equipamento || "").trim();
       const critico = !!item.Critico;
-      const equipamentosEncontrados = mapaReaisPorTipo[tipo.toUpperCase()] || [];
-      const qtdeEncontrada = equipamentosEncontrados.length;
-      const qtdePrevista = 1; 
+      const encontrados = mapaReaisPorTipo[tipo.toUpperCase()] || [];
+      const qtd = encontrados.length;
       
-      let status = "OK";
-      let corTexto = "#166534"; // Verde escuro
-      let bgRow = "";
+      let status = "OK"; 
+      let color = "green";
+      if(qtd === 0) { status = critico ? "FALTA (CRÍTICO)" : "FALTA"; color = critico ? "red" : "orange"; }
+      else if(qtd > 1) { status = "EXCESSO"; color = "blue"; }
 
-      if (qtdeEncontrada === 0) {
-        status = critico ? "FALTANDO (CRÍTICO)" : "FALTANDO";
-        corTexto = critico ? "#b91c1c" : "#b45309"; // Vermelho ou Laranja
-        bgRow = critico ? "#fef2f2" : "#fffbeb";
-      } else if (qtdeEncontrada > qtdePrevista) {
-        status = "EXCESSO";
-        corTexto = "#0ea5e9"; // Azul
-      }
+      let idsHtml = encontrados.map(e => `<span class="badge badge-gray">${e.ID_Equipamento}</span>`).join(" ");
 
-      // AQUI ESTÁ A MÁGICA: Destacar os IDs encontrados
-      let idsHtml = "";
-      if (equipamentosEncontrados.length > 0) {
-          idsHtml = equipamentosEncontrados.map(eq => 
-            `<div style="background:#fff; border:1px solid #ddd; padding:2px 6px; border-radius:4px; display:inline-block; margin:1px; font-weight:bold; color:#333;">
-                ${eq.ID_Equipamento} 
-                <span style="font-size:0.8em; color:#666; font-weight:normal;">(${eq.Patrimonio || 'S/P'})</span>
-             </div>`
-          ).join(" ");
-      } else {
-          idsHtml = "<span style='color:#ccc; font-style:italic;'>Nenhum registro na viatura</span>";
-      }
-
-      html += `<tr style="background-color:${bgRow}">`;
-      html += `<td><strong>${tipo}</strong>${critico ? " <span style='color:red'>*</span>" : ""}</td>`;
-      html += `<td style="text-align:center">${qtdePrevista}</td>`;
-      html += `<td><strong style="color:${corTexto}">${status}</strong></td>`;
-      html += `<td>${idsHtml}</td>`;
-      html += "</tr>";
-
-      divergencias.push({
-        tipo: tipo,
-        previsto: qtdePrevista,
-        encontrado: qtdeEncontrada,
-        status: status,
-        ids: equipamentosEncontrados.map(eq => eq.ID_Equipamento)
-      });
+      html += `<tr><td>${tipo} ${critico?'*':''}</td><td style="text-align:center">1</td><td style="color:${color};font-weight:bold">${status}</td><td>${idsHtml}</td></tr>`;
+      
+      divergencias.push({ tipo: tipo, previsto: 1, encontrado: qtd, status: status, ids: encontrados.map(e=>e.ID_Equipamento) });
     });
 
     html += "</tbody></table>";
     document.getElementById("tabelaReceber").innerHTML = html;
-
-    RECEBER_LISTA_ATUAL = {
-      prefixo: prefixo,
-      suporte: suporte,
-      divergencias: divergencias
-    };
+    RECEBER_LISTA_ATUAL = { prefixo, suporte, divergencias };
   }
 
-  function registrarConferenciaViatura() {
-    // 1. Verifica Login
-    if (!usuarioAtual) {
-      showMessage(
-        "msgReceber",
-        "Sessão expirada. Faça login novamente.",
-        "error"
-      );
-      mostrarLogin();
-      return;
-    }
+  async function registrarConferenciaViatura() {
+    if (!usuarioAtual) return mostrarLogin();
+    if (!RECEBER_LISTA_ATUAL.divergencias) return showMessage("msgReceber", "Carregue a viatura antes.", "error");
 
-    // 2. Captura os valores
-    const prefixo = document.getElementById("prefixoReceber").value.trim();
-    const suporte = document.getElementById("suporteReceber").value.trim();
-    const gerarNC = document.getElementById("gerarNcReceber").value === "sim";
-    const obs = document.getElementById("obsReceber").value.trim(); // Campo de observação
-
-    // 3. Validações (Isso estava solto fora da função antes)
-    if (!prefixo || !suporte) {
-      showMessage(
-        "msgReceber",
-        "Informe o prefixo e tipo de suporte da viatura.",
-        "error"
-      );
-      return;
-    }
-
-    if (!RECEBER_LISTA_ATUAL.divergencias || !RECEBER_LISTA_ATUAL.divergencias.length) {
-      showMessage(
-        "msgReceber",
-        "Carregue os dados da viatura primeiro.",
-        "error"
-      );
-      return;
-    }
-
-    // 4. Envia para o Backend
-    google.script.run
-      .withSuccessHandler(function(resp) {
-        if (resp && resp.ok) {
-          showMessage(
-            "msgReceber",
-            resp.msg || "Conferência registrada com sucesso.",
-            "success"
-          );
-          limparReceberViatura();
-          // Limpa o campo de observação também
-          document.getElementById("obsReceber").value = ""; 
-        } else {
-          showMessage(
-            "msgReceber",
-            resp && resp.msg ? resp.msg : "Não foi possível registrar a conferência.",
-            "error"
-          );
-        }
-      })
-      .withFailureHandler(function(err) {
-        showMessage(
-          "msgReceber",
-          "Erro ao registrar conferência: " + err.message,
-          "error"
-        );
-      })
-      .registrarConferenciaViatura({
-        prefixo: prefixo,
-        suporte: suporte,
+    const dados = {
+        prefixo: RECEBER_LISTA_ATUAL.prefixo,
+        suporte: RECEBER_LISTA_ATUAL.suporte,
         divergencias: RECEBER_LISTA_ATUAL.divergencias,
-        gerarNC: gerarNC,
+        gerarNC: document.getElementById("gerarNcReceber").value === "sim",
+        observacaoExtra: document.getElementById("obsReceber").value,
         responsavelCF: usuarioAtual.codigoFuncional,
-        responsavelNome: usuarioAtual.nome,
-        observacaoExtra: obs 
-      });
+        responsavelNome: usuarioAtual.nome
+    };
+
+    const resp = await executarNoGoogle("conferenciaViatura", dados);
+    if(resp.ok) {
+        showMessage("msgReceber", resp.msg, "success");
+        limparReceberViatura();
+    } else {
+        showMessage("msgReceber", resp.msg, "error");
+    }
   }
 
   // ----------------------------------------------------
-  // MONTAR VIATURA (KIT POR SUPORTE) – COM CRÍTICOS
+  // 8. MONTAR VIATURA
   // ----------------------------------------------------
   function limparMontagemViatura() {
-    document.getElementById("suporteMontagem").value = "";
-    document.getElementById("baseMontagem").value = "";
-    document.getElementById("prefixoMontagem").value = "";
     document.getElementById("kitMontagemContainer").innerHTML = "";
-    showMessage("msgMontagem", "", null);
     KIT_MONTAGEM_ATUAL = [];
   }
 
-  function carregarKitMontagem() {
-    const suporte = document.getElementById("suporteMontagem").value.trim();
-    const base = document.getElementById("baseMontagem").value.trim();
-    const prefixo = document.getElementById("prefixoMontagem").value.trim();
+  async function carregarKitMontagem() {
+    const suporte = document.getElementById("suporteMontagem").value;
+    const base = document.getElementById("baseMontagem").value;
+    const prefixo = document.getElementById("prefixoMontagem").value;
+
+    if(!suporte || !base || !prefixo) return showMessage("msgMontagem", "Preencha tudo.", "error");
+
+    document.getElementById("kitMontagemContainer").innerHTML = "Carregando estoque...";
     
-    showMessage("msgMontagem", "", null);
-    document.getElementById("kitMontagemContainer").innerHTML = "";
+    // Aqui o 'listarKit' no backend já retorna {itens, estoque}
+    const resp = await executarNoGoogle("listarKit", { suporte: suporte });
 
-    if (!suporte || !base || !prefixo) {
-      showMessage("msgMontagem", "Informe suporte, base e prefixo da viatura.", "error");
-      return;
-    }
-
-    const baseUp = base.toUpperCase();
-    if (LISTA_BASES.length && !LISTA_BASES.includes(baseUp)) {
-      showMessage("msgMontagem", "Base informada não existe no cadastro.", "error");
-      return;
-    }
-
-    const prefUp = prefixo.toUpperCase();
-    if (LISTA_PREFIXOS.length && !LISTA_PREFIXOS.includes(prefUp)) {
-      showMessage("msgMontagem", "Prefixo informado não existe no cadastro.", "error");
-      return;
-    }
-
-    document.getElementById("kitMontagemContainer").innerHTML = 
-      "<p style='color:#666; text-align:center;'>🔄 Carregando kit e verificando estoque disponível...</p>";
-
-    google.script.run
-      .withSuccessHandler(function(resp) {
-        if (!resp || !resp.ok) {
-          showMessage("msgMontagem", resp && resp.msg ? resp.msg : "Falha ao carregar kit.", "error");
-          document.getElementById("kitMontagemContainer").innerHTML = "";
-          return;
-        }
-
-        const itens = resp.itens || [];
-        const estoque = resp.estoque || {}; 
-        KIT_MONTAGEM_ATUAL = itens;
-
-        if (!itens.length) {
-          document.getElementById("kitMontagemContainer").innerHTML =
-            "<p>Nenhum item configurado para o kit deste suporte.</p>";
-          return;
-        }
-
-        let html = "<table><thead><tr>";
-        html += "<th style='width:5%'>#</th><th style='width:25%'>Tipo</th><th style='width:10%'>Crítico?</th><th style='width:35%'>ID ou Patrimônio (Sugestões)</th><th style='width:25%'>Resumo</th>";
-        html += "</tr></thead><tbody>";
-
-        itens.forEach(function(item, idx) {
-          const num = idx + 1;
-          const tipo = (item.Tipo_Equipamento || "").trim();
-          const tipoKey = tipo.toUpperCase(); 
-          const critico = !!item.Critico;
-          const critStr = critico ? "SIM" : "NÃO";
-          
-          const opcoesDisponiveis = estoque[tipoKey] || [];
-          const qtdDisp = opcoesDisponiveis.length;
-          const placeholderText = qtdDisp > 0 ? `Selecione (${qtdDisp} disp.)...` : "Sem estoque livre...";
-
-          html += "<tr id='kit-row-" + idx + "' class='kit-row";
-          if (critico) {
-            html += " kit-row-critico";
-          }
-          html += "' data-critico='" + (critico ? "1" : "0") + "'>";
-          
-          html += "<td>" + num + "</td>";
-          html += "<td><strong>" + tipo + "</strong></td>";
-          html += "<td>" + critStr + "</td>";
-          
-          html += "<td>";
-          html += `<input type="text" id="kit-ident-${idx}" list="list-options-${idx}" 
-                    placeholder="${placeholderText}" 
-                    autocomplete="off"
-                    onchange="buscarEquipKit(${idx})" 
-                    style="width:100%; box-sizing:border-box;">`;
-          
-          html += `<datalist id="list-options-${idx}">`;
-          opcoesDisponiveis.forEach(opt => {
-             // --- CORREÇÃO AQUI ---
-             // Antes: const valId = opt.split(" ")[0]; (Isso quebrava nomes com espaço)
-             // Agora: Separamos pelo marcador do patrimônio
-             let valId = opt;
-             if (opt.includes(" (Pat:")) {
-                 valId = opt.split(" (Pat:")[0];
-             }
-             html += `<option value="${valId}">${opt}</option>`;
-          });
-          html += `</datalist>`;
-          html += "</td>";
-
-          html += "<td>";
-          html += "<span id='kit-resumo-" + idx + "' class='small-muted' style='font-size:0.8em'></span>";
-          html += "<input type='hidden' id='kit-id-" + idx + "'>";
-          html += "</td>";
-          
-          html += "</tr>";
-        });
-
-        html += "</tbody></table>";
-        document.getElementById("kitMontagemContainer").innerHTML = html;
-      })
-      .withFailureHandler(function(err) {
-        showMessage("msgMontagem", "Erro ao carregar kit: " + err.message, "error");
+    if(!resp.ok) {
         document.getElementById("kitMontagemContainer").innerHTML = "";
-      })
-      .listarKitComEstoque(suporte);
-  }
-
-  function buscarEquipKit(idx) {
-    const inputId  = "kit-ident-" + idx;
-    const resumoId = "kit-resumo-" + idx;
-    const hiddenId = "kit-id-" + idx;
-    const rowId    = "kit-row-" + idx;
-
-    let q = document.getElementById(inputId).value.trim();
-    const resumoEl = document.getElementById(resumoId);
-    const hiddenEl = document.getElementById(hiddenId);
-    const tr = document.getElementById(rowId);
-
-    if (resumoEl) resumoEl.textContent = "";
-    if (hiddenEl) hiddenEl.value = "";
-    if (tr) {
-      tr.classList.remove("kit-row-ok","kit-row-warn","kit-row-error");
-      tr.dataset.tipoReal = "";
-      tr.dataset.situacao = "";
-      tr.dataset.disponibilidade = "";
-      tr.dataset.localizacao = "";
-      tr.dataset.prefixoAtual = "";
+        return showMessage("msgMontagem", resp.msg, "error");
     }
 
-    if (!q) {
-      showMessage("msgMontagem", "Informe ID, número sequencial ou patrimônio do equipamento para a linha " + (idx + 1) + ".", "error");
-      return;
-    }
+    KIT_MONTAGEM_ATUAL = resp.itens || [];
+    const estoque = resp.estoque || {};
+    
+    let html = "<table><thead><tr><th>#</th><th>Tipo</th><th>Estoque Disp.</th><th>ID Selecionado</th></tr></thead><tbody>";
+    
+    KIT_MONTAGEM_ATUAL.forEach((item, idx) => {
+        const tipo = item.Tipo_Equipamento;
+        const disp = estoque[tipo.toUpperCase()] || []; // Array de strings "ID - Pat"
+        
+        let options = `<datalist id="list-${idx}">`;
+        disp.forEach(op => {
+            // Extrai ID limpo para o value, mas mostra tudo no label se navegador suportar
+            let valId = op.split(" ")[0]; 
+            options += `<option value="${valId}">${op}</option>`;
+        });
+        options += `</datalist>`;
 
-    const itemKit = KIT_MONTAGEM_ATUAL[idx] || {};
-    const tipo = (itemKit.Tipo_Equipamento || "").trim().toUpperCase();
-
-    // Se digitou só número, monta ID automático TIPO-N
-    if (/^\d+$/.test(q) && tipo) {
-      q = tipo + "-" + q;              // ex.: CARDIOVERSOR-2
-      document.getElementById(inputId).value = q;
-    }
-
-    google.script.run
-      .withSuccessHandler(function(resp) {
-        if (resp && resp.ok && resp.equipamento) {
-          const eq = resp.equipamento;
-          if (hiddenEl) hiddenEl.value = eq.ID_Equipamento || q;
-          if (resumoEl) {
-            resumoEl.textContent =
-              "ID: " + (eq.ID_Equipamento || "-") +
-              " | Tipo: " + (eq.Tipo_Equipamento || "-") +
-              " | Patrimônio: " + (eq.Patrimonio || "-") +
-              " | Situação: " + (eq.Situacao || "-") +
-              " | Localização: " + (eq.Localizacao_Atual || "-") +
-              " | Prefixo: " + (eq.Prefixo_Atual || "-");
-          }
-          if (tr) {
-            tr.dataset.tipoReal        = (eq.Tipo_Equipamento || "");
-            tr.dataset.situacao        = (eq.Situacao || "");
-            tr.dataset.disponibilidade = (eq.Disponibilidade || "");
-            tr.dataset.localizacao     = (eq.Localizacao_Atual || "");
-            tr.dataset.prefixoAtual    = (eq.Prefixo_Atual || "");
-          }
-        } else {
-          showMessage("msgMontagem", resp && resp.msg ? resp.msg : "Equipamento não encontrado.", "error");
-        }
-      })
-      .withFailureHandler(function(err) {
-        showMessage("msgMontagem", "Erro ao buscar equipamento: " + err.message, "error");
-      })
-      .buscarEquipamento(q);
-  }
-
-  function montarViaturaComKit() {
-    if (!usuarioAtual) {
-      showMessage("msgMontagem", "Sessão expirada. Faça login novamente.", "error");
-      mostrarLogin();
-      return;
-    }
-
-    const suporte = document.getElementById("suporteMontagem").value.trim();
-    const base = document.getElementById("baseMontagem").value.trim();
-    const prefixo = document.getElementById("prefixoMontagem").value.trim();
-
-    if (!suporte || !base || !prefixo) {
-      showMessage("msgMontagem", "Informe suporte, base e prefixo da viatura.", "error");
-      return;
-    }
-
-    // --------------------------
-    // 1) COLETAR IDS INFORMADOS
-    // --------------------------
-    const ids = [];
-    const itensCriticosFaltando = [];
-    const tiposDuplicados = {};
-    const idsDuplicados = {};
-
-    KIT_MONTAGEM_ATUAL.forEach(function(item, idx) {
-      const tipo = (item.Tipo_Equipamento || "").trim();
-      const critico = !!item.Critico;
-      const idInformado = document.getElementById("kit-id-" + idx)?.value || "";
-
-      if (!idInformado) {
-        if (critico) itensCriticosFaltando.push(tipo);
-        return; // não adiciona vazio
-      }
-
-      // Checar duplicidade de tipos
-      if (!tiposDuplicados[tipo]) tiposDuplicados[tipo] = 0;
-      tiposDuplicados[tipo]++;
-
-      // Checar duplicidade de IDs
-      if (!idsDuplicados[idInformado]) idsDuplicados[idInformado] = 0;
-      idsDuplicados[idInformado]++;
-
-      ids.push(idInformado.trim());
+        html += `<tr>
+            <td>${idx+1}</td>
+            <td>${tipo} ${item.Critico?'<span style="color:red">*</span>':''}</td>
+            <td>${disp.length} disponíveis</td>
+            <td>
+                <input type="text" id="kit-id-${idx}" list="list-${idx}" placeholder="Digite ou selecione ID..." style="width:100%">
+                ${options}
+            </td>
+        </tr>`;
     });
+    html += "</tbody></table>";
+    document.getElementById("kitMontagemContainer").innerHTML = html;
+  }
 
-    // -------------------------------------
-    // 2) IMPEDIR MONTAGEM SEM CRÍTICOS
-    // -------------------------------------
-    if (itensCriticosFaltando.length > 0) {
-      showMessage(
-        "msgMontagem",
-        "Não é possível montar a viatura. Equipamentos críticos ausentes:<br><b>" +
-        itensCriticosFaltando.join(", ") + "</b>",
-        "error"
-      );
-      return;
-    }
+  async function montarViaturaComKit() {
+     if (!usuarioAtual) return mostrarLogin();
+     
+     const ids = [];
+     let erro = false;
+     
+     KIT_MONTAGEM_ATUAL.forEach((item, idx) => {
+        const val = document.getElementById("kit-id-"+idx).value;
+        if(item.Critico && !val) erro = true;
+        if(val) ids.push(val);
+     });
 
-    // -------------------------------------
-    // 3) IMPEDIR TIPOS DUPLICADOS
-    // -------------------------------------
-    const tiposComDuplicidade = Object.entries(tiposDuplicados)
-      .filter(e => e[1] > 1)
-      .map(e => e[0]);
+     if(erro) return showMessage("msgMontagem", "Preencha todos os itens críticos (*)", "error");
 
-    if (tiposComDuplicidade.length > 0) {
-      showMessage(
-        "msgMontagem",
-        "Tipos de equipamento duplicados no kit:<br><b>" +
-        tiposComDuplicidade.join(", ") + "</b>",
-        "error"
-      );
-      return;
-    }
+     const dados = {
+         base: document.getElementById("baseMontagem").value,
+         prefixo: document.getElementById("prefixoMontagem").value,
+         suporte: document.getElementById("suporteMontagem").value,
+         listaIDs: ids,
+         responsavelCF: usuarioAtual.codigoFuncional,
+         responsavelNome: usuarioAtual.nome
+     };
 
-    // -------------------------------------
-    // 4) IMPEDIR IDS DUPLICADOS
-    // -------------------------------------
-    const idsComDuplicidade = Object.entries(idsDuplicados)
-      .filter(e => e[1] > 1)
-      .map(e => e[0]);
-
-    if (idsComDuplicidade.length > 0) {
-      showMessage(
-        "msgMontagem",
-        "IDs informados duplicados:<br><b>" +
-        idsComDuplicidade.join(", ") + "</b>",
-        "error"
-      );
-      return;
-    }
-
-    // -------------------------------------
-    // 5) enviar para o Backend
-    // -------------------------------------
-    google.script.run
-      .withSuccessHandler(function(resp) {
-        if (resp && resp.ok) {
-          showMessage("msgMontagem", resp.msg || "Viatura montada com sucesso.", "success");
-          limparMontagemViatura();
-        } else {
-          showMessage("msgMontagem", resp && resp.msg ? resp.msg : "Falha ao montar a viatura.", "error");
-        }
-      })
-      .withFailureHandler(function(err) {
-        showMessage("msgMontagem", "Erro ao montar viatura: " + err.message, "error");
-      })
-      .montarViaturaComKit(base, prefixo, suporte, ids, usuarioAtual.codigoFuncional, usuarioAtual.nome);
+     const resp = await executarNoGoogle("montarViatura", dados);
+     if(resp.ok) {
+         showMessage("msgMontagem", resp.msg, "success");
+         limparMontagemViatura();
+     } else {
+         showMessage("msgMontagem", resp.msg, "error");
+     }
   }
 
   // ----------------------------------------------------
-  // CONSULTA
+  // 9. CONSULTA
   // ----------------------------------------------------
-  function limparConsulta() {
-    document.getElementById("consultaTexto").value = "";
-    document.getElementById("consultaBase").value = "";
-    document.getElementById("consultaPrefixo").value = "";
-    showMessage("msgConsulta", "", null);
-    document.getElementById("consultaResultados").innerHTML = "";
-    document.getElementById("btnImprimirConsulta").style.display = "none";
-  }
-
-  function executarConsulta() {
+  async function executarConsulta() {
     const filtros = {
       texto: document.getElementById("consultaTexto").value,
       base: document.getElementById("consultaBase").value,
       prefixo: document.getElementById("consultaPrefixo").value
     };
 
-    showMessage("msgConsulta", "", null);
-    document.getElementById("consultaResultados").innerHTML =
-      "Carregando...";
+    document.getElementById("consultaResultados").innerHTML = "Consultando...";
+    // Envia 'filtros' dentro de um objeto, pois o backend espera requestData.filtros
+    const resp = await executarNoGoogle("consultarEquipamentos", { filtros: filtros });
 
-    google.script.run
-      .withSuccessHandler(function (resp) {
-        if (!resp || !resp.ok) {
-          showMessage(
-            "msgConsulta",
-            resp && resp.msg ? resp.msg : "Falha na consulta.",
-            "error"
-          );
-          document.getElementById("consultaResultados").innerHTML = "";
-          document.getElementById("btnImprimirConsulta").style.display = "none";
-          return;
-        }
-
-        const lista = resp.resultados || [];
-        if (!lista.length) {
-          document.getElementById("consultaResultados").innerHTML =
-            "<p>Nenhum equipamento encontrado.</p>";
-          document.getElementById("btnImprimirConsulta").style.display = "none";
-          return;
-        }
-
-        // ... dentro de executarConsulta ...
-
-        // Cabeçalho atualizado
-        let html = "<table><thead><tr>";
-        html += "<th>ID</th><th>Tipo</th><th>Status</th><th>Localização</th><th>Ações</th>"; // Simplifiquei colunas para caber na tela
-        html += "</tr></thead><tbody>";
-
-        lista.forEach(function (eq) {
-          // Lógica para cor do Status (Badge)
-          const sit = (eq.Situacao || "").toUpperCase();
-          let badgeClass = "badge-gray";
-          if(sit === "ATIVO") badgeClass = "badge-green";
-          if(sit.includes("MANUTEN")) badgeClass = "badge-red";
-          
-          html += "<tr>";
-          html += "<td><strong>" + (eq.ID_Equipamento || "") + "</strong><br><small class='text-muted'>" + (eq.Patrimonio || "") + "</small></td>";
-          html += "<td>" + (eq.Tipo_Equipamento || "") + "</td>";
-          
-          // Coluna Status com Badge Colorido
-          html += `<td><span class="badge ${badgeClass}">${sit}</span></td>`;
-          
-          html += "<td>" + (eq.Base_Atual || "") + " " + (eq.Prefixo_Atual ? "("+eq.Prefixo_Atual+")" : "") + "</td>";
-          
-          // Coluna de Ações com os DOIS botões (Histórico e Movimentar)
-          html += "<td>";
-          html += `<div style="display:flex; gap:5px;">`;
-          html += `<button class='btn-secondary btn-sm' onclick='abrirHistorico("${eq.ID_Equipamento}")' title="Ver Histórico">📜</button>`;
-          html += `<button class='btn-primary btn-sm' onclick='irParaMovimentacao("${eq.ID_Equipamento}")' title="Movimentar este item">➡️</button>`;
-          html += `</div>`;
-          html += "</td>";
-          
-          html += "</tr>";
-        });
-        
-        html += "</tbody></table>";
-        document.getElementById("consultaResultados").innerHTML = html;
-        document.getElementById("btnImprimirConsulta").style.display = "inline-block";
-      })
-      .withFailureHandler(function (err) {
-        showMessage(
-          "msgConsulta",
-          "Erro na consulta: " + err.message,
-          "error"
-        );
-        document.getElementById("consultaResultados").innerHTML = "";
-        document.getElementById("btnImprimirConsulta").style.display = "none";
-      })
-      .consultarEquipamentos(filtros);
-  }
-
-    function imprimirConsulta() {
-    const resultados = document.getElementById("consultaResultados").innerHTML;
-    if (!resultados || resultados.includes("Nenhum equipamento")) {
-      alert("Não há resultados para imprimir.");
-      return;
+    if(!resp.ok) {
+        document.getElementById("consultaResultados").innerHTML = "Erro: " + resp.msg;
+        return;
     }
 
-    const dataHoje = new Date().toLocaleDateString('pt-BR');
-    const janela = window.open('', '_blank', 'width=1000,height=800');
-    
-    janela.document.write(`
-      <html>
-        <head>
-          <title>Consulta de Equipamentos - SAMU</title>
-          <style>
-            body { font-family: 'Segoe UI', system-ui, sans-serif; margin: 0; padding: 0; color: #111827; }
-            
-            header {
-              background: linear-gradient(90deg, #c8102e, #f58220);
-              color: white;
-              padding: 24px;
-              text-align: center;
-              -webkit-print-color-adjust: exact; 
-              print-color-adjust: exact;
-            }
-            .header-logo { height: 60px; margin-bottom: 8px; }
-            h1 { margin: 0; font-size: 20px; font-weight: 700; text-transform: uppercase; }
-            
-            table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 20px; }
-            th, td { border: 1px solid #e5e7eb; padding: 8px; text-align: left; }
-            th { background-color: #f9fafb; color: #111827; font-weight: 700; }
-            
-            @media print { .no-print { display: none; } }
-          </style>
-        </head>
-        <body>
-          <header>
-            <img src="https://imgur.com/YHkwUjZ.png" alt="SAMU" class="header-logo">
-            <h1>Consulta de Equipamentos</h1>
-            <p style="margin:0; font-size:13px; opacity:0.9">Relatório de status atual</p>
-          </header>
-          
-          <div style="padding: 20px;">
-            <p><strong>Data da consulta:</strong> ${dataHoje}</p>
-            ${resultados}
-          </div>
-
-          <div class="no-print" style="margin: 20px; text-align: center;">
-             <button onclick="window.print()" style="padding: 10px 24px; background: #c8102e; color: white; border: none; border-radius: 50px; cursor: pointer;">🖨️ Imprimir</button>
-          </div>
-        </body>
-      </html>
-    `);
-    janela.document.close();
-  }
-
-  // ----------------------------------------------------
-  // RELATÓRIOS
-  // ----------------------------------------------------
-  function gerarRelatorio() {
-    const dataInicio = document.getElementById("dataInicio").value;
-    const dataFim = document.getElementById("dataFim").value;
-    const tipoMovimento = document.getElementById("tipoMovimentoRelatorio").value;
-    const base = document.getElementById("baseRelatorio").value.trim();
-    const prefixo = document.getElementById("prefixoRelatorio").value.trim();
-
-    if (!dataInicio || !dataFim) {
-      showMessage("msgRelatorios", "Informe a data inicial e final.", "error");
-      return;
+    const lista = resp.resultados || [];
+    if(lista.length === 0) {
+        document.getElementById("consultaResultados").innerHTML = "Nenhum resultado.";
+        return;
     }
 
-    showMessage("msgRelatorios", "", null);
-    document.getElementById("relatorioResultados").innerHTML = "Gerando relatório...";
-
-    google.script.run
-      .withSuccessHandler(function(resp) {
-        if (resp && resp.ok) {
-          exibirRelatorio(resp.dados, dataInicio, dataFim);
-        } else {
-          showMessage("msgRelatorios", resp && resp.msg ? resp.msg : "Falha ao gerar relatório.", "error");
-        }
-      })
-      .withFailureHandler(function(err) {
-        showMessage("msgRelatorios", "Erro: " + err.message, "error");
-      })
-      .gerarRelatorioMovimentacoes(dataInicio, dataFim, tipoMovimento, base, prefixo);
-  }
-
-  function exibirRelatorio(dados, dataInicio, dataFim) {
-    if (!dados || dados.length === 0) {
-      document.getElementById("relatorioResultados").innerHTML = 
-        "<p>Nenhum registro encontrado para o período selecionado.</p>";
-      document.getElementById("btnImprimirRelatorio").style.display = "none";
-      return;
-    }
-
-    let html = `
-      <div class="relatorio-header">
-        <h3>Relatório de Movimentações</h3>
-        <p><strong>Período:</strong> ${formatarDataBR(dataInicio)} à ${formatarDataBR(dataFim)}</p>
-        <p><strong>Total de registros:</strong> ${dados.length}</p>
-      </div>
-    `;
-    
-    html += "<table><thead><tr>";
-    html += "<th>Data/Hora</th><th>Tipo Movimento</th><th>Equipamento</th><th>Base</th><th>Prefixo</th><th>Motivo</th><th>Responsável</th>";
-    html += "</tr></thead><tbody>";
-
-    dados.forEach(mov => {
-      html += "<tr>";
-      html += "<td>" + formatarDataHora(mov.data) + "</td>";
-      html += "<td><strong>" + (mov.tipo || "") + "</strong></td>";
-      html += "<td>" + (mov.equipamento || "") + "</td>";
-      html += "<td>" + (mov.base || "") + "</td>";
-      html += "<td>" + (mov.prefixo || "") + "</td>";
-      html += "<td>" + (mov.motivo || "") + "</td>";
-      html += "<td>" + (mov.responsavel || "") + "</td>";
-      html += "</tr>";
+    let html = "<table><thead><tr><th>ID</th><th>Tipo</th><th>Status</th><th>Local</th><th>Ações</th></tr></thead><tbody>";
+    lista.forEach(eq => {
+        const sit = eq.Situacao || "";
+        const badge = sit==="ATIVO" ? "badge-green" : "badge-red";
+        html += `<tr>
+            <td><strong>${eq.ID_Equipamento}</strong><br><small>${eq.Patrimonio}</small></td>
+            <td>${eq.Tipo_Equipamento}</td>
+            <td><span class="badge ${badge}">${sit}</span></td>
+            <td>${eq.Base_Atual} ${eq.Prefixo_Atual ? '('+eq.Prefixo_Atual+')' : ''}</td>
+            <td>
+                <button class="btn-secondary btn-sm" onclick="abrirHistorico('${eq.ID_Equipamento}')">📜</button>
+                <button class="btn-primary btn-sm" onclick="irParaMovimentacao('${eq.ID_Equipamento}')">➡️</button>
+            </td>
+        </tr>`;
     });
-
     html += "</tbody></table>";
-    
-    document.getElementById("relatorioResultados").innerHTML = html;
-    document.getElementById("btnImprimirRelatorio").style.display = "inline-block";
+    document.getElementById("consultaResultados").innerHTML = html;
+    document.getElementById("btnImprimirConsulta").style.display = "inline-block";
+  }
+  
+  function limparConsulta() {
+     document.getElementById("consultaResultados").innerHTML = "";
+     document.getElementById("consultaTexto").value = "";
+     document.getElementById("btnImprimirConsulta").style.display = "none";
   }
 
-  function formatarDataHora(dataString) {
-    if (!dataString) return "";
-    const data = new Date(dataString);
-    return data.toLocaleString('pt-BR');
+  function irParaMovimentacao(id) {
+      mudarSecao('sec-mov-simples', document.querySelector('[data-section="sec-mov-simples"]'));
+      document.getElementById("queryEquip").value = id;
+      buscarEquipamentoMov();
+  }
+  
+  function imprimirConsulta() {
+      // Mesma lógica de abrir popup e imprimir o innerHTML da div consultaResultados
+      const conteudo = document.getElementById("consultaResultados").innerHTML;
+      const win = window.open('', '', 'width=900,height=600');
+      win.document.write('<html><head><title>Impressão</title><style>table{width:100%;border-collapse:collapse} td,th{border:1px solid #ccc;padding:5px}</style></head><body>');
+      win.document.write('<h3>Resultado da Consulta</h3>');
+      win.document.write(conteudo);
+      win.document.write('</body></html>');
+      win.document.close();
+      win.print();
   }
 
-  function formatarDataBR(dataString) {
-    if (!dataString) return "";
-    const data = new Date(dataString);
-    return data.toLocaleDateString('pt-BR');
+  // ----------------------------------------------------
+  // 10. RELATÓRIOS
+  // ----------------------------------------------------
+  async function gerarRelatorio() {
+     const dados = {
+         dataInicio: document.getElementById("dataInicio").value,
+         dataFim: document.getElementById("dataFim").value,
+         tipoMovimento: document.getElementById("tipoMovimentoRelatorio").value,
+         base: document.getElementById("baseRelatorio").value,
+         prefixo: document.getElementById("prefixoRelatorio").value
+     };
+     
+     if(!dados.dataInicio || !dados.dataFim) return alert("Defina as datas.");
+
+     document.getElementById("relatorioResultados").innerHTML = "Gerando...";
+     const resp = await executarNoGoogle("relatorio", dados);
+
+     if(!resp.ok) {
+         document.getElementById("relatorioResultados").innerHTML = "Erro: " + resp.msg;
+         return;
+     }
+     exibirRelatorio(resp.dados || [], dados.dataInicio, dados.dataFim);
   }
 
+  function exibirRelatorio(dados, ini, fim) {
+      if(!dados.length) {
+          document.getElementById("relatorioResultados").innerHTML = "Nada encontrado.";
+          return;
+      }
+      let html = `<div class="relatorio-header">Período: ${formatarDataBR(ini)} a ${formatarDataBR(fim)} | Total: ${dados.length}</div>`;
+      html += "<table><thead><tr><th>Data</th><th>Tipo</th><th>Equip.</th><th>Local</th><th>Resp.</th></tr></thead><tbody>";
+      dados.forEach(r => {
+          html += `<tr>
+            <td>${formatarDataHora(r.data)}</td>
+            <td>${r.tipo}<br><small>${r.motivo}</small></td>
+            <td>${r.equipamento}</td>
+            <td>${r.base} ${r.prefixo?'- '+r.prefixo:''}</td>
+            <td>${r.responsavel}</td>
+          </tr>`;
+      });
+      html += "</tbody></table>";
+      document.getElementById("relatorioResultados").innerHTML = html;
+      document.getElementById("btnImprimirRelatorio").style.display = "inline-block";
+  }
+  
   function imprimirRelatorio() {
-    const conteudo = document.getElementById("relatorioResultados").innerHTML;
-    // Pega a data formatada para o título
-    const dataHoje = new Date().toLocaleDateString('pt-BR');
-    
-    const janela = window.open('', '_blank', 'width=1000,height=800');
-    
-    janela.document.write(`
-      <html>
-        <head>
-          <title>Relatório de Movimentações - SAMU</title>
-          <style>
-            /* Reset e Fontes */
-            body { 
-              font-family: 'Segoe UI', system-ui, sans-serif; 
-              margin: 0; 
-              padding: 0; 
-              color: #111827;
-              background: #fff;
-            }
-            
-            /* O SEGREDO DO CABEÇALHO AMIGÁVEL */
-            header {
-              background: linear-gradient(90deg, #c8102e, #f58220);
-              color: white;
-              padding: 24px;
-              text-align: center;
-              /* Força a impressão do fundo colorido */
-              -webkit-print-color-adjust: exact; 
-              print-color-adjust: exact;
-              margin-bottom: 30px;
-            }
-
-            .header-logo {
-              height: 70px;
-              width: auto;
-              margin-bottom: 10px;
-              filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));
-            }
-
-            h1 { margin: 0; font-size: 22px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px;}
-            p.sub-header { margin: 5px 0 0; font-size: 14px; opacity: 0.9; }
-
-            /* Estilo da Tabela */
-            table { width: 100%; border-collapse: collapse; font-size: 12px; margin: 20px; width: calc(100% - 40px); }
-            th, td { border: 1px solid #e5e7eb; padding: 8px 12px; text-align: left; }
-            th { 
-              background-color: #f9fafb; 
-              color: #111827; 
-              font-weight: 700; 
-              text-transform: uppercase;
-              font-size: 11px;
-            }
-            tr:nth-child(even) { background-color: #f3f4f6; }
-
-            /* Rodapé */
-            .footer { 
-              margin-top: 40px; 
-              text-align: center; 
-              font-size: 11px; 
-              color: #6b7280; 
-              border-top: 1px solid #e5e7eb; 
-              padding-top: 10px;
-              margin-left: 20px; margin-right: 20px;
-            }
-
-            @media print {
-              .no-print { display: none; }
-              body { margin: 0; }
-            }
-          </style>
-        </head>
-        <body>
-          <header>
-            <img src="https://imgur.com/YHkwUjZ.png" alt="SAMU" class="header-logo">
-            <h1>Relatório de Movimentações</h1>
-            <p class="sub-header">NGQSP / SAMU – Controle de Equipamentos</p>
-          </header>
-
-          <div style="padding: 0 20px;">
-             ${conteudo}
-          </div>
-
-          <div class="footer">
-            Documento gerado eletronicamente em ${dataHoje} pelo Sistema de Gestão de Equipamentos.
-          </div>
-
-          <div class="no-print" style="margin-top: 30px; text-align: center; padding-bottom: 30px;">
-            <button onclick="window.print()" style="padding: 10px 24px; background: #c8102e; color: white; border: none; border-radius: 50px; cursor: pointer; font-weight: bold; font-size: 14px;">
-              🖨️ Imprimir
-            </button>
-            <button onclick="window.close()" style="padding: 10px 24px; background: #e5e7eb; color: #374151; border: none; border-radius: 50px; cursor: pointer; margin-left: 10px; font-weight: bold; font-size: 14px;">
-              Fechar
-            </button>
-          </div>
-        </body>
-      </html>
-    `);
-    janela.document.close();
+      const conteudo = document.getElementById("relatorioResultados").innerHTML;
+      const win = window.open('', '', 'width=900,height=600');
+      win.document.write('<html><head><title>Relatório</title><style>table{width:100%;border-collapse:collapse} td,th{border:1px solid #ccc;padding:5px}</style></head><body>');
+      win.document.write(conteudo);
+      win.document.close();
+      win.print();
   }
 
   // ----------------------------------------------------
-  // ALTERAÇÃO DE SENHA
+  // 11. HISTÓRICO E SENHA
   // ----------------------------------------------------
+  async function abrirHistorico(id) {
+     document.getElementById("modalHistoricoBackdrop").style.display = "flex";
+     document.getElementById("histTitulo").textContent = "Histórico de " + id;
+     document.getElementById("timelineContainer").innerHTML = "Carregando...";
+     
+     const resp = await executarNoGoogle("historico", { idEquipamento: id });
+     if(!resp.ok || !resp.historico.length) {
+         document.getElementById("timelineContainer").innerHTML = "Sem histórico.";
+         return;
+     }
+
+     let html = "";
+     resp.historico.forEach(h => {
+         html += `<div class="timeline-item">
+            <div class="timeline-date">${h.data}</div>
+            <div class="timeline-content">
+                <strong>${h.tipo}</strong><br>
+                ${h.base} ${h.prefixo}<br>
+                <small>${h.resp} | ${h.motivo}</small>
+            </div>
+         </div>`;
+     });
+     document.getElementById("timelineContainer").innerHTML = html;
+  }
+
+  async function confirmarAlteracaoSenha() {
+      if (!usuarioAtual) return mostrarLogin();
+      const atual = document.getElementById("senhaAtual").value;
+      const nova = document.getElementById("senhaNova").value;
+      const nova2 = document.getElementById("senhaNova2").value;
+
+      if(nova !== nova2) return alert("Senhas novas não conferem");
+
+      const resp = await executarNoGoogle("alterarSenha", {
+          codigoFuncional: usuarioAtual.codigoFuncional,
+          senhaAtual: atual,
+          senhaNova: nova
+      });
+
+      if(resp.ok) {
+          alert("Sucesso!");
+          fecharModalSenha();
+      } else {
+          alert(resp.msg);
+      }
+  }
+  
   function abrirModalSenha() {
-    if (!usuarioAtual) {
-      mostrarLogin();
-      return;
-    }
-    document.getElementById("senhaAtual").value = "";
-    document.getElementById("senhaNova").value = "";
-    document.getElementById("senhaNova2").value = "";
-    showMessage("msgSenha", "", null);
-    document.getElementById("modalSenhaBackdrop").style.display = "flex";
+      document.getElementById("modalSenhaBackdrop").style.display = "flex";
   }
-
   function fecharModalSenha() {
-    document.getElementById("modalSenhaBackdrop").style.display = "none";
+      document.getElementById("modalSenhaBackdrop").style.display = "none";
   }
 
-  function confirmarAlteracaoSenha() {
-    if (!usuarioAtual) {
-      mostrarLogin();
-      return;
-    }
-    const atual = document.getElementById("senhaAtual").value;
-    const nova = document.getElementById("senhaNova").value;
-    const nova2 = document.getElementById("senhaNova2").value;
-    showMessage("msgSenha", "", null);
-
-    if (!atual || !nova || !nova2) {
-      showMessage("msgSenha", "Preencha todos os campos.", "error");
-      return;
-    }
-    if (nova !== nova2) {
-      showMessage("msgSenha", "As senhas novas não conferem.", "error");
-      return;
-    }
-
-    google.script.run
-      .withSuccessHandler(function (resp) {
-        if (resp && resp.ok) {
-          showMessage(
-            "msgSenha",
-            resp.msg || "Senha alterada com sucesso.",
-            "success"
-          );
-        } else {
-          showMessage(
-            "msgSenha",
-            resp && resp.msg
-              ? resp.msg
-              : "Não foi possível alterar a senha.",
-            "error"
-          );
-        }
-      })
-      .withFailureHandler(function (err) {
-        showMessage(
-          "msgSenha",
-          "Erro ao alterar senha: " + err.message,
-          "error"
-        );
-      })
-      .alterarSenha(usuarioAtual.codigoFuncional, atual, nova);
-  }
-
-  // ----------------------------------------------------
   // INICIALIZAÇÃO
-  // ----------------------------------------------------
   window.addEventListener("load", function () {
     const u = carregarUsuarioPersistido();
     if (u && u.codigoFuncional) {
@@ -2091,123 +1516,6 @@
       mostrarLogin();
     }
   });
-
-
-  // No seu HTML, dentro da tag <script>
-function formatarDataHora(dataString) {
-  if (!dataString) return "";
-  const data = new Date(dataString);
-  // Ajusta a exibição para o formato brasileiro
-  return data.toLocaleString('pt-BR', { 
-    day: '2-digit', 
-    month: '2-digit', 
-    year: 'numeric', 
-    hour: '2-digit', 
-    minute: '2-digit' 
-  });
-}
-// --- FUNÇÕES DO DASHBOARD ---
-  function carregarDashboard() {
-    google.script.run
-      .withSuccessHandler(function(dados) {
-        if(dados && dados.ok) {
-          document.getElementById('dashAtivos').textContent = dados.totalAtivos;
-          document.getElementById('dashManut').textContent = dados.totalManutencao;
-          document.getElementById('dashNCs').textContent = dados.totalNCs;
-          document.getElementById('dashMovs').textContent = dados.movsHoje;
-          document.getElementById('dashboard-panel').style.display = 'block';
-        }
-      })
-      .obterDadosDashboard();
-  }
-
-  // --- FUNÇÕES DO HISTÓRICO ---
-  function abrirHistorico(idEquip) {
-    document.getElementById('modalHistoricoBackdrop').style.display = 'flex';
-    document.getElementById('timelineContainer').innerHTML = 'Carregando...';
-    document.getElementById('histTitulo').textContent = "ID: " + idEquip;
-
-    google.script.run
-      .withSuccessHandler(function(resp) {
-        if(!resp.ok) {
-           document.getElementById('timelineContainer').innerHTML = 'Erro ao carregar.';
-           return;
-        }
-        
-        const lista = resp.historico || [];
-        if(lista.length === 0) {
-           document.getElementById('timelineContainer').innerHTML = '<p>Nenhum histórico encontrado.</p>';
-           return;
-        }
-
-        let html = '';
-        lista.forEach(ev => {
-           // Define ícone ou cor baseada no tipo
-           let corDot = 'var(--samu-red)';
-           if(ev.tipo === 'ENTRADA_NGQSP') corDot = '#166534'; // Verde
-           if(ev.tipo === 'ENVIO_MANUTENCAO') corDot = '#f58220'; // Laranja
-
-           html += `
-             <div class="timeline-item">
-               <div class="timeline-dot" style="background:${corDot}; box-shadow: 0 0 0 2px ${corDot}"></div>
-               <div class="timeline-date">${ev.data}</div>
-               <div class="timeline-content">
-                 <div class="timeline-title">${ev.tipo}</div>
-                 <div class="timeline-desc">
-                   ${ev.base ? 'Local: ' + ev.base : ''} 
-                   ${ev.prefixo ? '| Viatura: ' + ev.prefixo : ''}
-                   <br>
-                   <small>Responsável: ${ev.resp}</small>
-                   ${ev.motivo ? '<br><i>Motivo: ' + ev.motivo + '</i>' : ''}
-                 </div>
-               </div>
-             </div>
-           `;
-        });
-        document.getElementById('timelineContainer').innerHTML = html;
-      })
-      .buscarHistoricoCompleto(idEquip);
-  }
-
-function irParaMovimentacao(idEquip) {
-    // 1. Muda para a aba de movimentação
-    mudarSecao('sec-mov-simples', document.querySelector('button[data-section="sec-mov-simples"]'));
-    
-    // 2. Preenche o campo de ID
-    const input = document.getElementById('queryEquip');
-    input.value = idEquip;
-    
-    // 3. Dispara a busca automaticamente
-    buscarEquipamentoMov();
-    
-    // 4. (Opcional) Foca no campo de motivo para agilizar
-    setTimeout(() => {
-       document.getElementById('motivoMov').focus();
-    }, 500);
-  }
-// --- CARREGAR AUTOCOMPLETE GERAL ---
-  function carregarAutocompleteGeral() {
-    google.script.run
-      .withSuccessHandler(function(lista) {
-        const dl = document.getElementById("listaTodosEquips");
-        if (!dl) return;
-        
-        dl.innerHTML = "";
-        lista.forEach(item => {
-          // O item vem como "ID | Tipo..."
-          // Vamos colocar o valor do input como SÓ O ID (antes do pipe |)
-          // Mas mostrar o texto completo na lista
-          const partes = item.split(" | ");
-          const id = partes[0];
-          
-          const opt = document.createElement("option");
-          opt.value = id; // O que entra no campo ao clicar
-          opt.label = item; // O que aparece na lista para ler
-          dl.appendChild(opt);
-        });
-      })
-      .listarTodosParaAutocomplete();
-  }
 </script>
 </body>
 </html>
